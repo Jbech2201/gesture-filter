@@ -1,0 +1,20 @@
+[package]
+name = "gesture-filter"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+fastrand = "2"
+font8x8 = "0.3"
+minifb = "0.29"
+ort = "=2.0.0-rc.15"
+v4l = "0.14"
+zune-jpeg = "0.5"
+
+[profile.release]
+opt-level = 3
+debug = false
+
+[profile.dev]
+opt-level = 2
