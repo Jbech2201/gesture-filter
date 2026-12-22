@@ -1,5 +1,6 @@
 mod accessories;
 mod camera;
+mod chess;
 mod draw;
 mod effects;
 mod face;
@@ -13,7 +14,7 @@ use face::FaceDetector;
 use gesture::{classify, fingers, Debouncer, Gesture, N};
 use hand::{Hand, HandTracker};
 use minifb::{Key, KeyRepeat, Scale, ScaleMode, Window, WindowOptions};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const BONES: [(usize, usize); 21] = [
     (0, 1), (1, 2), (2, 3), (3, 4),
@@ -23,7 +24,7 @@ const BONES: [(usize, usize); 21] = [
     (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
 ];
 
-const KEYS: [Key; N] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8];
+const KEYS: [Key; N] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8, Key::Key9];
 
 struct Args {
     device: String,
@@ -61,7 +62,7 @@ fn parse_args() -> Args {
             "-h" | "--help" => {
                 println!(
                     "gesture-filter [--device /dev/video0] [--width 640] [--height 480]\n\
-                     gesture-filter --image foto.jpg [--out debug.ppm] [--fx 1-8]   (tes deteksi/efek dari foto)"
+                     gesture-filter --image foto.jpg [--out debug.ppm] [--fx 1-9]   (tes deteksi/efek dari foto)"
                 );
                 std::process::exit(0);
             }
@@ -120,8 +121,11 @@ fn run_image(args: &Args, path: &str) -> Result<()> {
     println!("{path}: {} tangan", hands.len());
     let faces = FaceDetector::new(&model_path("face_detection_yunet_2023mar.onnx"))?.detect(&frame, w, h)?;
     println!("{path}: {} wajah", faces.len());
+    let is_chess = faces.iter().any(|face| chess::matches(&hands, face));
+    println!("  ChessDespair: {is_chess}");
     let mut sim = frame.clone();
-    if let Some(i) = args.fx {
+    let applied_fx = args.fx;
+    if let Some(i) = applied_fx {
         let mut fx = effects::Effects::new();
         fx.set_face(faces.first().cloned());
         let mut active = [false; N];
@@ -138,7 +142,7 @@ fn run_image(args: &Args, path: &str) -> Result<()> {
     }
 
     let mut cv = Canvas { buf: &mut frame, w, h };
-    for hd in hands.iter().filter(|_| args.fx.is_none()) {
+    for hd in hands.iter().filter(|_| applied_fx.is_none()) {
         let g = classify(hd);
         let f = fingers(hd);
         println!("  score {:.2} jari {:?} -> {:?}", hd.score, f, g);
@@ -227,7 +231,7 @@ fn main() -> Result<()> {
     let mut face_det = FaceDetector::new(&model_path("face_detection_yunet_2023mar.onnx"))?;
 
     let mut window = Window::new(
-        "Gesture Filter  |  Esc keluar  D debug  1-6 tes efek",
+        "Gesture Filter  |  Esc keluar  D debug  1-9 tes efek",
         w,
         h,
         WindowOptions {
@@ -243,6 +247,8 @@ fn main() -> Result<()> {
     let mut screen = vec![0u32; w * h];
     let mut fx = effects::Effects::new();
     let mut debounce = Debouncer::new();
+    let mut chess_pose = chess::ChessPose::new();
+    let mut last_face_scan: Option<Instant> = None;
     let mut last_hands: [Vec<Hand>; N] = Default::default();
     let mut debug = false;
     let mut last = Instant::now();
@@ -289,9 +295,29 @@ fn main() -> Result<()> {
             }
         }
 
-        if active[Gesture::Lngshot.index()] {
-            let faces = face_det.detect(&frame, w, h)?;
-            fx.set_face(faces.into_iter().max_by(|a, b| (a.bbox[2] * a.bbox[3]).total_cmp(&(b.bbox[2] * b.bbox[3]))));
+        if cap.is_none() {
+            let scan_time = Instant::now();
+            // Periodic face detection while neutral, so a face box is available
+            // before the user covers their eyes. Keep Lngshot tracking responsive.
+            let scan = active[Gesture::Lngshot.index()]
+                || last_face_scan.is_none_or(|t| scan_time.duration_since(t) >= Duration::from_millis(160));
+            let fresh = if scan {
+                last_face_scan = Some(scan_time);
+                face_det.detect(&frame, w, h)?.into_iter()
+                    .max_by(|a, b| (a.bbox[2] * a.bbox[3]).total_cmp(&(b.bbox[2] * b.bbox[3])))
+            } else {
+                None
+            };
+            if active[Gesture::Lngshot.index()] {
+                fx.set_face(fresh.clone());
+            }
+            if chess_pose.update(&hands, fresh.as_ref(), Instant::now())
+                || active[Gesture::ChessDespair.index()]
+            {
+                // This is a whole-person pose: it takes priority over individual hands.
+                active = [false; N];
+                active[Gesture::ChessDespair.index()] = true;
+            }
         }
 
         for g in Gesture::ALL {
@@ -330,7 +356,8 @@ fn main() -> Result<()> {
             for (hd, g) in hands.iter().zip(&classes) {
                 draw_skeleton(&mut cv, hd, *g);
             }
-            cv.text(8, h as i32 - 20, 2, &format!("{fps:.0} fps  {} tangan", hands.len()), [255.0; 3], 1.0);
+            let pose = if active[Gesture::ChessDespair.index()] { "  ChessDespair" } else { "" };
+            cv.text(8, h as i32 - 20, 2, &format!("{fps:.0} fps  {} tangan{pose}", hands.len()), [255.0; 3], 1.0);
         }
 
         window.update_with_buffer(&screen, w, h)?;

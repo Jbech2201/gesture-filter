@@ -2,7 +2,7 @@ use crate::hand::{Hand, Pt};
 use crate::pose_model;
 
 /// Jumlah gestur (ukuran semua array per-gestur).
-pub const N: usize = 8;
+pub const N: usize = 9;
 
 /// Probabilitas tiap kelas dari classifier terlatih (fitur invarian rotasi & skala).
 pub fn pose_probs(h: &Hand) -> [f32; pose_model::CLASSES.len()] {
@@ -42,10 +42,10 @@ fn learned_pose(h: &Hand) -> Option<Gesture> {
         return None;
     }
     match pose_model::CLASSES[best] {
-        "fingerheart" => Some(Gesture::FingerHeart),
+        // NONAKTIF sementara (saranghae): "fingerheart" => Some(Gesture::FingerHeart),
         "kpop" => Some(Gesture::Lngshot),
         "peace" => Some(Gesture::Peace),
-        "unggul" => Some(Gesture::Unggul),
+        // NONAKTIF sementara (unggul): "unggul" => Some(Gesture::Unggul),
         _ => None,
     }
 }
@@ -60,6 +60,7 @@ pub enum Gesture {
     Peace,
     Lngshot,
     Unggul,
+    ChessDespair,
 }
 
 impl Gesture {
@@ -72,6 +73,7 @@ impl Gesture {
         Gesture::Peace,
         Gesture::Lngshot,
         Gesture::Unggul,
+        Gesture::ChessDespair,
     ];
 
     pub fn label(self) -> &'static str {
@@ -84,6 +86,7 @@ impl Gesture {
             Gesture::Peace => "PEACE YO",
             Gesture::Lngshot => "YOO SHOTTIES!",
             Gesture::Unggul => "UNGGUL!",
+            Gesture::ChessDespair => "I HATE CHESS",
         }
     }
 
@@ -157,9 +160,10 @@ pub fn classify(h: &Hand) -> Option<Gesture> {
     if f.thumb && !f.index && others_folded {
         let d = sub(lm[4], lm[2]);
         let n = d[0].hypot(d[1]).max(1e-6);
-        if d[1] / n < -0.6 && lm[4][1] < lm[6][1] {
-            return Some(Gesture::ThumbsUp);
-        }
+        // NONAKTIF sementara (mantap jiwa / thumbs up):
+        // if d[1] / n < -0.6 && lm[4][1] < lm[6][1] {
+        //     return Some(Gesture::ThumbsUp);
+        // }
         if d[1] / n > 0.6 && lm[4][1] > lm[6][1] {
             return Some(Gesture::ThumbsDown);
         }

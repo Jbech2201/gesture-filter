@@ -163,6 +163,24 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Vintage high-contrast monochrome, fine grain and soft corner darkening.
+    pub fn film_noir(&mut self, strength: f32, seed: u64) {
+        let strength = strength.clamp(0.0, 1.0);
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let cx = (self.w as f32 * 0.5).max(1.0);
+        let cy = (self.h as f32 * 0.5).max(1.0);
+        for (i, p) in self.buf.iter_mut().enumerate() {
+            let c = unpack(*p);
+            let lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+            let x = (i % self.w) as f32 / cx - 1.0;
+            let y = (i / self.w) as f32 / cy - 1.0;
+            let vignette = 1.0 - 0.34 * ((x * x + y * y) * 0.5).powi(2);
+            let grain = (rng.f32() - 0.5) * 16.0;
+            let gray = (((lum - 128.0) * 1.24 + 122.0) * vignette + grain).clamp(0.0, 255.0);
+            *p = pack(c.map(|v| v + (gray - v) * strength));
+        }
+    }
+
     pub fn vignette(&mut self, c: Rgb, strength: f32) {
         let (cx, cy) = (self.w as f32 / 2.0, self.h as f32 / 2.0);
         let inv = 1.0 / (cx * cx + cy * cy);
@@ -217,5 +235,24 @@ impl<'a> Canvas<'a> {
         let scale = scale.min((self.w as i32 - 16) / (chars * 8)).max(1);
         let width = chars * 8 * scale;
         self.text((self.w as i32 - width) / 2, cy, scale, s, c, a);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chess_grade_is_monochrome_and_zero_strength_preserves_color() {
+        let original = vec![0x00ff0080, 0x0000ff40, 0x003040ef, 0x00dd8800];
+        let mut pixels = original.clone();
+        let mut cv = Canvas { buf: &mut pixels, w: 2, h: 2 };
+        cv.film_noir(0.0, 42);
+        assert_eq!(cv.buf, original.as_slice());
+        cv.film_noir(1.0, 42);
+        for &px in cv.buf.iter() {
+            assert_eq!((px >> 16) & 255, (px >> 8) & 255);
+            assert_eq!((px >> 8) & 255, px & 255);
+        }
     }
 }

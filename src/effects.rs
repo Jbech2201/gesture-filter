@@ -97,12 +97,24 @@ impl Effects {
     pub fn update(&mut self, dt: f32, active: [bool; N], hands: &[Vec<Hand>; N], w: f32, h: f32) {
         self.t += dt;
         self.face_age += dt;
+        let chess = Gesture::ChessDespair.index();
+        // Prevent particles, banners and accessories from the previous effect
+        // leaking into the monochrome chess shot.
+        if active[chess] && !self.was_active[chess] {
+            self.ps.clear();
+            self.bolts.clear();
+            self.flash = 0.0;
+            self.banner = [0.0; N];
+            self.level = [0.0; N];
+            self.was_active = [false; N];
+            self.rocket_cd = 0.0;
+        }
         let center = [w / 2.0, h / 2.0];
 
         for g in Gesture::ALL {
             let i = g.index();
             let target = if active[i] { 1.0 } else { 0.0 };
-            let speed = if active[i] { 4.0 } else { 1.5 };
+            let speed = if g == Gesture::ChessDespair { 12.0 } else if active[i] { 4.0 } else { 1.5 };
             self.level[i] += (target - self.level[i]) * (speed * dt).min(1.0);
 
             let rising = active[i] && !self.was_active[i];
@@ -250,6 +262,9 @@ impl Effects {
                         self.ps.push(p);
                     }
                 }
+                Gesture::ChessDespair => {
+                    // Screen-wide film effect; no hand-attached particles.
+                }
                 Gesture::Unggul => {
                     let anchors: Vec<Pt> = if hs.is_empty() {
                         vec![center]
@@ -372,7 +387,14 @@ impl Effects {
 
     pub fn render(&self, cv: &mut Canvas) {
         let (w, h) = (cv.w as f32, cv.h as f32);
-        let [love, fire, _, storm, disco, _, lng, ung] = self.level;
+        let [love, fire, _, storm, disco, _, lng, ung, chess] = self.level;
+
+        if chess > 0.025 {
+            cv.film_noir(chess, (self.t * 24.0) as u64);
+            let size = ((cv.h as i32) / 65).clamp(1, 8);
+            cv.text_centered((h * 0.80) as i32, size, Gesture::ChessDespair.label(), [245.0; 3], (chess * 1.7).min(1.0));
+            return;
+        }
 
         if storm > 0.01 {
             let k = storm * 0.55;
@@ -467,9 +489,11 @@ impl Effects {
             [140.0, 230.0, 255.0],
             [200.0, 130.0, 255.0],
             [255.0, 215.0, 90.0],
+            [245.0; 3],
         ];
         let mut row = 0;
         for g in Gesture::ALL {
+            if g == Gesture::ChessDespair { continue; }
             let i = g.index();
             let b = self.banner[i];
             if b > 0.0 {
